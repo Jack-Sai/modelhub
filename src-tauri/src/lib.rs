@@ -12,6 +12,7 @@ use state::AppState;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_decoration::init())
         .setup(|app| {
             let pool = tauri::async_runtime::block_on(db::open_app_database())
                 .map_err(|e| format!("初始化数据库失败: {e}"))?;
@@ -22,6 +23,7 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::update_settings,
             commands::system::get_system_info,
+            commands::window::activate_and_show,
         ])
         .run(tauri::generate_context!())
         .expect("启动 ModelHub 失败");
@@ -58,7 +60,11 @@ mod tests {
 
     #[test]
     fn every_annotated_command_is_registered_in_invoke_handler() {
-        let sources = [include_str!("commands/settings.rs"), include_str!("commands/system.rs")];
+        let sources = [
+            include_str!("commands/settings.rs"),
+            include_str!("commands/system.rs"),
+            include_str!("commands/window.rs"),
+        ];
         let mut names = Vec::new();
         for source in sources {
             names.extend(collect_command_names(source));

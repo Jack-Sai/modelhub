@@ -1,5 +1,8 @@
 export type Theme = "light" | "dark" | "system";
 
+/** activate_and_show 的返回值：自定义覆盖式标题栏或回退原生标题栏。 */
+export type WindowMode = "custom" | "native";
+
 export interface Settings {
   llamaServerDir: string;
   modelRootDir: string;
