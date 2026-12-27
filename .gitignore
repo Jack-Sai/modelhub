@@ -1,0 +1,21 @@
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# 外层工作目录里的约束文档不入库
+AGENTS.md
+REQUIREMENTS.md
+
+# Rust / Tauri
+/src-tauri/target/
+/src-tauri/gen/
+target/
+
+# 编辑器与系统文件
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
