@@ -1,7 +1,77 @@
+pub mod commands;
 pub mod db;
+pub mod events;
+pub mod gguf;
+pub mod gpu;
+pub mod process;
+pub mod state;
+
+use tauri::Manager;
+
+use state::AppState;
 
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let pool = tauri::async_runtime::block_on(db::open_app_database())
+                .map_err(|e| format!("初始化数据库失败: {e}"))?;
+            app.manage(AppState { pool });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::settings::get_settings,
+            commands::settings::update_settings,
+            commands::system::get_system_info,
+        ])
         .run(tauri::generate_context!())
         .expect("启动 ModelHub 失败");
+}
+
+#[cfg(test)]
+mod tests {
+    /// 从 `#[tauri::command]` 标注的函数签名里提取命令名。
+    fn collect_command_names(source: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut lines = source.lines();
+        while let Some(line) = lines.next() {
+            if line.trim() != "#[tauri::command]" {
+                continue;
+            }
+            for candidate in lines.by_ref() {
+                let trimmed = candidate.trim();
+                if trimmed.is_empty() || trimmed.starts_with("#[") {
+                    continue;
+                }
+                if let Some(rest) = trimmed
+                    .strip_prefix("pub async fn ")
+                    .or_else(|| trimmed.strip_prefix("pub fn "))
+                {
+                    if let Some(name) = rest.split('(').next() {
+                        names.push(name.trim().to_string());
+                    }
+                }
+                break;
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn every_annotated_command_is_registered_in_invoke_handler() {
+        let sources = [include_str!("commands/settings.rs"), include_str!("commands/system.rs")];
+        let mut names = Vec::new();
+        for source in sources {
+            names.extend(collect_command_names(source));
+        }
+        assert!(!names.is_empty(), "命令扫描结果不应为空");
+
+        let lib_source = include_str!("lib.rs");
+        for name in names {
+            let registration = format!("::{name},");
+            assert!(
+                lib_source.contains(&registration),
+                "命令 {name} 未在 invoke_handler 注册"
+            );
+        }
+    }
 }
