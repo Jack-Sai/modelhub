@@ -14,6 +14,7 @@ use state::AppState;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_decoration::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let pool = tauri::async_runtime::block_on(db::open_app_database())
                 .map_err(|e| format!("初始化数据库失败: {e}"))?;

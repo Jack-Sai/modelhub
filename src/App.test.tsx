@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
@@ -9,6 +10,7 @@ import type { Settings, SystemInfo } from "@/lib/types";
 
 const invokeMock = vi.mocked(invoke);
 const listenMock = vi.mocked(listen);
+const openMock = vi.mocked(open);
 
 const sampleSettings: Settings = {
   llamaServerDir: "C:\\llama.cpp\\build\\bin\\Release",
@@ -48,6 +50,10 @@ function mockBackend(
         return (args as { settings: Settings }).settings as never;
       case "get_system_info":
         return systemInfo as never;
+      case "list_models":
+        return [] as never;
+      case "scan_models":
+        return [] as never;
       default:
         throw new Error(`未预期的命令: ${command}`);
     }
@@ -57,15 +63,16 @@ function mockBackend(
 beforeEach(() => {
   vi.clearAllMocks();
   listenMock.mockResolvedValue(() => {});
+  openMock.mockResolvedValue(null);
   mockBackend();
 });
 
 describe("App 骨架冒烟测试", () => {
-  it("打开即模型列表空页，标题栏只含应用名并完成启动 IPC 与事件订阅", async () => {
+  it("打开即模型列表页，标题栏只含应用名并完成启动 IPC 与事件订阅", async () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: "模型列表" })).toBeInTheDocument();
-    expect(screen.getByText("暂无模型")).toBeInTheDocument();
+    expect(await screen.findByText("模型根目录中没有找到 GGUF 模型")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "设置" })).toBeInTheDocument();
 
     const titleNode = await screen.findByText("ModelHub");
@@ -85,6 +92,8 @@ describe("App 骨架冒烟测试", () => {
       expect(invokeMock).toHaveBeenCalledWith("activate_and_show", undefined);
       expect(invokeMock).toHaveBeenCalledWith("get_settings", undefined);
       expect(invokeMock).toHaveBeenCalledWith("get_system_info", undefined);
+      // autoScan 打开且 rootDir 非空：启动后自动扫描一次目录。
+      expect(invokeMock).toHaveBeenCalledWith("scan_models", { rootDir: "D:\\Models" });
       for (const eventName of [
         "service://state",
         "service://log",
@@ -96,7 +105,7 @@ describe("App 骨架冒烟测试", () => {
     });
   });
 
-  it("设置页展示已加载设置与系统信息，保存时回传完整设置对象", async () => {
+  it("设置页展示已加载设置与系统信息，支持目录选择并回传完整设置对象", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -114,6 +123,12 @@ describe("App 骨架冒烟测试", () => {
     expect(screen.getByText("566.03")).toBeInTheDocument();
     expect(screen.getByText("12.6")).toBeInTheDocument();
     expect(screen.getByText("32.0 GB")).toBeInTheDocument();
+
+    openMock.mockResolvedValueOnce("E:\\PickedModels");
+    await user.click(screen.getByRole("button", { name: "浏览模型根目录" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("模型根目录")).toHaveValue("E:\\PickedModels"),
+    );
 
     const startInput = screen.getByLabelText("端口范围起始");
     await user.clear(startInput);
@@ -134,7 +149,7 @@ describe("App 骨架冒烟测试", () => {
       expect(invokeMock).toHaveBeenCalledWith("update_settings", {
         settings: {
           llamaServerDir: sampleSettings.llamaServerDir,
-          modelRootDir: sampleSettings.modelRootDir,
+          modelRootDir: "E:\\PickedModels",
           portRangeStart: 10000,
           portRangeEnd: 10100,
           theme: "dark",
@@ -158,6 +173,8 @@ describe("App 骨架冒烟测试", () => {
           throw "读取设置失败: 数据库不可用";
         case "get_system_info":
           return sampleSystemInfo as never;
+        case "list_models":
+          return [] as never;
         default:
           throw new Error(`未预期的命令: ${command}`);
       }

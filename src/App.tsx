@@ -20,7 +20,7 @@ export default function App() {
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [systemInfoError, setSystemInfoError] = useState<string | null>(null);
 
-  const { serviceStates, gpuSnapshot } = useAppEvents();
+  const { serviceStates, gpuSnapshot, modelsRevision } = useAppEvents();
   const summary = summarizeServiceStates(serviceStates);
 
   const refreshSystemInfo = useCallback(() => {
@@ -99,7 +99,12 @@ export default function App() {
       />
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {page === "models" ? (
-          <ModelsPage />
+          <ModelsPage
+            settings={settings}
+            settingsError={settingsError}
+            modelsRevision={modelsRevision}
+            onOpenSettings={() => setPage("settings")}
+          />
         ) : (
           <SettingsPage
             settings={settings}

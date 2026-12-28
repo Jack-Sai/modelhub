@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -112,6 +113,21 @@ export function SettingsPage({
     }
   };
 
+  const handlePickDirectory = async (field: "llamaServerDir" | "modelRootDir") => {
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: field === "llamaServerDir" ? "选择 llama-server.exe 所在目录" : "选择模型根目录",
+      });
+      if (typeof selected === "string") {
+        setDraft((prev) => (prev ? { ...prev, [field]: selected } : prev));
+      }
+    } catch {
+      // 对话框不可用或用户取消时保留原值，不阻塞手工输入。
+    }
+  };
+
   const gpu = gpuSnapshot ?? systemInfo?.gpu ?? null;
   const gpuError = systemInfo?.gpuError ?? null;
   const gpuCount = systemInfo?.gpuCount ?? 0;
@@ -138,26 +154,48 @@ export function SettingsPage({
             <label htmlFor="llama-server-dir" className="text-sm font-medium">
               llama-server.exe 所在目录
             </label>
-            <Input
-              id="llama-server-dir"
-              value={draft.llamaServerDir}
-              onChange={(event) =>
-                setDraft({ ...draft, llamaServerDir: event.target.value })
-              }
-              placeholder="例如 C:\llama.cpp\build\bin\Release"
-            />
+            <div className="flex items-center gap-2">
+              <Input
+                id="llama-server-dir"
+                className="flex-1"
+                value={draft.llamaServerDir}
+                onChange={(event) =>
+                  setDraft({ ...draft, llamaServerDir: event.target.value })
+                }
+                placeholder="例如 C:\llama.cpp\build\bin\Release"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handlePickDirectory("llamaServerDir")}
+                aria-label="浏览 llama-server 目录"
+              >
+                浏览…
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2">
             <label htmlFor="model-root-dir" className="text-sm font-medium">
               模型根目录
             </label>
-            <Input
-              id="model-root-dir"
-              value={draft.modelRootDir}
-              onChange={(event) => setDraft({ ...draft, modelRootDir: event.target.value })}
-              placeholder="例如 D:\Models"
-            />
+            <div className="flex items-center gap-2">
+              <Input
+                id="model-root-dir"
+                className="flex-1"
+                value={draft.modelRootDir}
+                onChange={(event) => setDraft({ ...draft, modelRootDir: event.target.value })}
+                placeholder="例如 D:\Models"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handlePickDirectory("modelRootDir")}
+                aria-label="浏览模型根目录"
+              >
+                浏览…
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2">
