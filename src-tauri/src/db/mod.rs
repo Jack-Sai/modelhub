@@ -1,3 +1,4 @@
+pub mod configs;
 pub mod models;
 pub mod settings;
 
@@ -6,6 +7,7 @@ use std::path::{Path, PathBuf};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Pool, Sqlite};
 
+pub use configs::{ConfigParams, ConfigRecord, FlashAttn, SaveConfigInput};
 pub use models::{ListModelsOptions, Model, ModelListItem, ModelSort, ModelStatus, SortOrder};
 pub use settings::{get_settings, update_settings, Settings, Theme};
 
