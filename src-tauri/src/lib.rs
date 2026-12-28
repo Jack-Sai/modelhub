@@ -3,6 +3,7 @@ pub mod db;
 pub mod events;
 pub mod gguf;
 pub mod gpu;
+pub mod paths;
 pub mod process;
 pub mod state;
 
