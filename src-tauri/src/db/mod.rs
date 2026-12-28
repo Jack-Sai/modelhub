@@ -1,3 +1,4 @@
+pub mod models;
 pub mod settings;
 
 use std::path::{Path, PathBuf};
@@ -5,10 +6,20 @@ use std::path::{Path, PathBuf};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Pool, Sqlite};
 
+pub use models::{ListModelsOptions, Model, ModelListItem, ModelSort, ModelStatus, SortOrder};
 pub use settings::{get_settings, update_settings, Settings, Theme};
 
 pub type DbPool = Pool<Sqlite>;
 pub type DbResult<T> = Result<T, String>;
+
+/// 当前 Unix 毫秒时间戳。
+pub fn now_unix_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
 
 /// 应用数据目录：`%APPDATA%\ModelHub`。
 pub fn app_data_dir() -> PathBuf {
@@ -135,6 +146,9 @@ pub(crate) mod tests {
                 "estimated_vram_bytes",
                 "last_used_at",
                 "created_at",
+                "block_count",
+                "embedding_length",
+                "param_size_estimated",
             ]
         );
         assert_eq!(

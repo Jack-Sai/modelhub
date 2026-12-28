@@ -25,6 +25,9 @@ pub fn run() {
             commands::settings::update_settings,
             commands::system::get_system_info,
             commands::window::activate_and_show,
+            commands::models::scan_models,
+            commands::models::add_model_file,
+            commands::models::list_models,
         ])
         .run(tauri::generate_context!())
         .expect("启动 ModelHub 失败");
@@ -65,6 +68,7 @@ mod tests {
             include_str!("commands/settings.rs"),
             include_str!("commands/system.rs"),
             include_str!("commands/window.rs"),
+            include_str!("commands/models.rs"),
         ];
         let mut names = Vec::new();
         for source in sources {
