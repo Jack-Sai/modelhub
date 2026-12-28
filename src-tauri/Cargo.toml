@@ -13,11 +13,11 @@ name = "modelhub_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.6", features = [] }
+tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
 # 2.13 起 tauri 改用 gtk 0.19，与 tauri-plugin-decoration 3.0.5 固定的 gtk 0.18 冲突；2.12 是兼容的最新线。
-tauri = { version = "2.12.7", features = [] }
+tauri = { version = "=2.12.7", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
