@@ -233,4 +233,27 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!((configs, services), (0, 0));
     }
+
+    #[test]
+    fn logs_dir_is_under_appdata_modelhub_and_named_by_service_id() {
+        let logs = logs_dir();
+        assert_eq!(logs.file_name().unwrap(), "logs");
+        assert_eq!(
+            logs.parent().unwrap().file_name().unwrap(),
+            "ModelHub",
+            "日志目录应为 %APPDATA%\\ModelHub\\logs"
+        );
+        assert_eq!(
+            logs,
+            database_path().parent().unwrap().join("logs"),
+            "日志目录与数据库目录同级"
+        );
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|value| !value.is_empty()) {
+            assert_eq!(
+                logs,
+                PathBuf::from(appdata).join("ModelHub").join("logs")
+            );
+        }
+        assert_eq!(logs.join("42.log").file_name().unwrap(), "42.log");
+    }
 }

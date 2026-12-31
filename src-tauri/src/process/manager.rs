@@ -1629,6 +1629,110 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn stopped_service_keeps_log_file_with_timestamped_stdout_and_stderr() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let pool = memory_pool().await;
+        let model_id = seed_model(&pool, GIB as i64).await;
+
+        let log_dir = tempfile::tempdir().unwrap();
+        let bin_dir = tempfile::tempdir().unwrap();
+        std::fs::write(bin_dir.path().join("llama-server.exe"), b"").unwrap();
+        let mut settings = db::get_settings(&pool).await.unwrap();
+        let port = fresh_closed_port();
+        settings.llama_server_dir = bin_dir.path().to_string_lossy().to_string();
+        settings.port_range_start = port;
+        settings.port_range_end = port;
+        db::update_settings(&pool, &settings).await.unwrap();
+
+        let sink = Arc::new(RecordingSink::default());
+        let spawner: ProcessSpawner = Arc::new(|_program, _args| {
+            let mut command = Command::new("cmd.exe");
+            command
+                .args([
+                    "/C",
+                    "echo stdout-line & echo stderr-line 1>&2 & ping -n 30 127.0.0.1 > NUL",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            apply_no_window(&mut command);
+            command.spawn()
+        });
+        let timing = SupervisorTiming {
+            health_interval: Duration::from_millis(15),
+            startup_timeout: Duration::from_secs(2),
+            restart_window: Duration::from_secs(300),
+            max_restarts: 3,
+            health_failure_threshold: 3,
+        };
+        let manager = ProcessManager::new(
+            pool.clone(),
+            log_dir.path().to_path_buf(),
+            sink,
+            Arc::new(FixedProbe { ready: true }),
+            Arc::new(move || gpu_with(16 * GIB, 16 * GIB)),
+            timing,
+            spawner,
+        );
+
+        let StartOutcome::Started { service } = manager
+            .start_service(model_id, None, false)
+            .await
+            .unwrap()
+        else {
+            panic!("显存充足应启动成功");
+        };
+        let expected_log_path = log_dir.path().join(format!("{}.log", service.id));
+        assert_eq!(
+            service.log_path.as_deref(),
+            Some(expected_log_path.to_string_lossy().as_ref()),
+            "日志文件应按 service_id 命名"
+        );
+        assert!(wait_for_state(&pool, service.id, "running").await);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Ok(lines) = manager.read_log_tail(service.id, 50).await {
+                let has_stdout = lines.iter().any(|line| line.contains("stdout-line"));
+                let has_stderr = lines.iter().any(|line| line.contains("stderr-line"));
+                if has_stdout && has_stderr {
+                    assert!(
+                        lines.iter().all(|line| line.starts_with('[')),
+                        "每行应带时间戳前缀：{lines:?}"
+                    );
+                    break;
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "stdout/stderr 行未在超时内写入日志文件"
+            );
+            sleep(Duration::from_millis(20)).await;
+        }
+
+        manager.stop_service(service.id).await.unwrap();
+        assert!(wait_for_state(&pool, service.id, "stopped").await);
+
+        // 服务停止后日志文件保留且内容仍可读取（SQLite 只记录 log_path）。
+        assert!(
+            expected_log_path.is_file(),
+            "服务停止后日志文件必须保留：{}",
+            expected_log_path.display()
+        );
+        let lines = manager.read_log_tail(service.id, 50).await.unwrap();
+        assert!(lines.iter().any(|line| line.contains("stdout-line")));
+        assert!(lines.iter().any(|line| line.contains("stderr-line")));
+        let row = services::get_service_row(&pool, service.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            row.log_path.as_deref(),
+            Some(expected_log_path.to_string_lossy().as_ref())
+        );
+    }
+
+    #[tokio::test]
     async fn restart_service_reuses_service_id_and_respawns() {
         const GIB: u64 = 1024 * 1024 * 1024;
         let pool = memory_pool().await;
