@@ -757,6 +757,7 @@ impl ProcessManager {
         } else {
             services::mark_starting(&self.pool, service_id, port, pid).await?;
         }
+        self.last_errors.lock().unwrap().remove(&service_id);
 
         // 在启动监管任务前构造快照，保证本次返回一定是 starting 状态。
         let row = services::get_service_row(&self.pool, service_id)
@@ -1594,6 +1595,37 @@ pub(crate) mod tests {
             .unwrap();
         assert!(matches!(again, StartOutcome::RiskBlocked { .. }));
         assert_eq!(db::get_settings(&pool).await.unwrap(), settings_before);
+    }
+
+    #[tokio::test]
+    async fn read_log_tail_reads_service_log_and_rejects_missing_service() {
+        let pool = memory_pool().await;
+        let model_id = seed_model(&pool, 1024).await;
+        let service_id = insert_starting(&pool, model_id, None, 1).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let log_path = dir.path().join("1.log");
+        let mut file = logs::open_log_file_sync(&log_path).unwrap();
+        for index in 1..=5 {
+            logs::append_line(&mut file, &format!("line-{index}"), 1000 + index as i64).unwrap();
+        }
+        drop(file);
+        services::set_log_path(&pool, service_id, &log_path.to_string_lossy())
+            .await
+            .unwrap();
+
+        let harness = build_manager(
+            pool.clone(),
+            1,
+            1,
+            Arc::new(FixedProbe { ready: true }),
+            false,
+        )
+        .await;
+        let tail = harness.manager.read_log_tail(service_id, 2).await.unwrap();
+        assert_eq!(tail, vec!["[1004] line-4", "[1005] line-5"]);
+
+        let err = harness.manager.read_log_tail(9999, 200).await.unwrap_err();
+        assert!(err.contains("服务不存在"), "实际错误：{err}");
     }
 
     #[tokio::test]
