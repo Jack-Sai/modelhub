@@ -5,6 +5,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatBytes } from "@/lib/format";
+import { checkLlamaServer } from "@/lib/ipc";
 import type { GpuSnapshot, Settings, SystemInfo, Theme } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +33,11 @@ interface Feedback {
   kind: "success" | "error";
   text: string;
 }
+
+type ServerCheck =
+  | { status: "checking" }
+  | { status: "found"; path: string }
+  | { status: "missing"; message: string };
 
 const THEME_OPTIONS: { value: Theme; label: string }[] = [
   { value: "light", label: "浅色" },
@@ -71,11 +77,36 @@ export function SettingsPage({
   const [draft, setDraft] = useState<SettingsDraft | null>(settings ? toDraft(settings) : null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [serverCheck, setServerCheck] = useState<ServerCheck | null>(null);
 
   useEffect(() => {
     if (settings) {
       setDraft(toDraft(settings));
     }
+  }, [settings]);
+
+  // 每次已保存设置变化后重新检查 llama-server.exe；PATH 缺失时给出明确引导。
+  useEffect(() => {
+    if (!settings) {
+      setServerCheck(null);
+      return;
+    }
+    let cancelled = false;
+    setServerCheck({ status: "checking" });
+    checkLlamaServer()
+      .then((path) => {
+        if (!cancelled) {
+          setServerCheck({ status: "found", path });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setServerCheck({ status: "missing", message: String(error) });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [settings]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -173,6 +204,31 @@ export function SettingsPage({
                 浏览…
               </Button>
             </div>
+            <p className="text-xs text-muted-foreground">
+              填写 llama-server.exe 所在目录（不是完整 exe 路径）；留空时自动在 PATH 中查找。
+            </p>
+            {serverCheck?.status === "checking" ? (
+              <p className="text-xs text-muted-foreground">正在检查 llama-server.exe…</p>
+            ) : null}
+            {serverCheck?.status === "found" ? (
+              <p
+                role="status"
+                data-testid="llama-server-found"
+                className="text-xs text-success"
+              >
+                已找到 llama-server.exe：{serverCheck.path}
+              </p>
+            ) : null}
+            {serverCheck?.status === "missing" ? (
+              <p
+                role="alert"
+                data-testid="llama-server-missing"
+                className="text-xs text-error"
+              >
+                未找到 llama-server.exe：{serverCheck.message}。请点击“浏览…”选择 llama-server.exe
+                所在目录（不是完整 exe 路径），保存设置后生效。
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-2">

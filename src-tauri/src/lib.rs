@@ -53,6 +53,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::settings::get_settings,
             commands::settings::update_settings,
+            commands::settings::check_llama_server,
             commands::system::get_system_info,
             commands::window::activate_and_show,
             commands::models::scan_models,
@@ -134,6 +135,9 @@ mod tests {
     fn command_scan_covers_all_model_and_config_commands() {
         let names = scanned_command_names();
         for expected in [
+            "get_settings",
+            "update_settings",
+            "check_llama_server",
             "scan_models",
             "add_model_file",
             "list_models",
@@ -168,4 +172,5 @@ mod tests {
             );
         }
     }
+
 }

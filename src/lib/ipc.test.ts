@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateAndShow,
   addModelFile,
+  checkLlamaServer,
   cloneConfig,
   deleteConfig,
   getService,
@@ -85,6 +86,9 @@ describe("IPC 薄封装", () => {
 
     await getSystemInfo();
     expect(invokeMock).toHaveBeenLastCalledWith("get_system_info", undefined);
+
+    await checkLlamaServer();
+    expect(invokeMock).toHaveBeenLastCalledWith("check_llama_server", undefined);
 
     await activateAndShow();
     expect(invokeMock).toHaveBeenLastCalledWith("activate_and_show", undefined);

@@ -50,6 +50,8 @@ function mockBackend(
         return (args as { settings: Settings }).settings as never;
       case "get_system_info":
         return systemInfo as never;
+      case "check_llama_server":
+        return "C:\\llama.cpp\\build\\bin\\Release\\llama-server.exe" as never;
       case "list_models":
         return [] as never;
       case "scan_models":
@@ -159,7 +161,7 @@ describe("App 骨架冒烟测试", () => {
         },
       });
     });
-    expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
+    expect(await screen.findByText("设置已保存")).toBeInTheDocument();
     expect(document.documentElement).toHaveClass("dark");
 
     await user.click(screen.getByRole("button", { name: "返回模型列表" }));
@@ -223,6 +225,8 @@ describe("App 骨架冒烟测试", () => {
           return (args as { settings: Settings }).settings as never;
         case "get_system_info":
           return sampleSystemInfo as never;
+        case "check_llama_server":
+          return "C:\\llama.cpp\\build\\bin\\Release\\llama-server.exe" as never;
         case "list_models":
           return [alpha] as never;
         case "get_service":
@@ -302,6 +306,74 @@ describe("App 骨架冒烟测试", () => {
     });
     await user.click(screen.getByRole("button", { name: "设置" }));
     expect(await screen.findByText("7.0 GB / 16.0 GB")).toBeInTheDocument();
+  });
+
+  it("设置页对 PATH 缺失 llama-server.exe 给出引导，浏览目录并保存后显示已找到", async () => {
+    let savedServerDir = "";
+    invokeMock.mockImplementation(async (command, args) => {
+      switch (command) {
+        case "activate_and_show":
+          return "custom" as never;
+        case "get_settings":
+          return {
+            ...sampleSettings,
+            llamaServerDir: "",
+            modelRootDir: "D:\\Models",
+            autoScan: false,
+          } as never;
+        case "update_settings": {
+          const next = (args as { settings: Settings }).settings;
+          savedServerDir = next.llamaServerDir;
+          return next as never;
+        }
+        case "check_llama_server":
+          if (!savedServerDir) {
+            throw "未在 PATH 中找到 llama-server.exe，请在设置页指定其所在目录";
+          }
+          return `${savedServerDir}\\llama-server.exe` as never;
+        case "get_system_info":
+          return sampleSystemInfo as never;
+        case "list_models":
+          return [] as never;
+        case "get_service":
+          return null as never;
+        default:
+          throw new Error(`未预期的命令: ${command}`);
+      }
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "设置" }));
+
+    const guidance = await screen.findByTestId("llama-server-missing");
+    expect(guidance).toHaveAttribute("role", "alert");
+    expect(guidance).toHaveTextContent("未找到 llama-server.exe");
+    expect(guidance).toHaveTextContent("请点击“浏览…”选择 llama-server.exe 所在目录");
+    expect(screen.getByLabelText("llama-server.exe 所在目录")).toHaveValue("");
+
+    openMock.mockResolvedValueOnce("D:\\llama\\bin");
+    await user.click(screen.getByRole("button", { name: "浏览 llama-server 目录" }));
+    await waitFor(() =>
+      expect(screen.getByLabelText("llama-server.exe 所在目录")).toHaveValue("D:\\llama\\bin"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "保存设置" }));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("update_settings", {
+        settings: {
+          llamaServerDir: "D:\\llama\\bin",
+          modelRootDir: "D:\\Models",
+          portRangeStart: 9931,
+          portRangeEnd: 9999,
+          theme: "light",
+          autoScan: false,
+        },
+      }),
+    );
+    const found = await screen.findByTestId("llama-server-found");
+    expect(found).toHaveTextContent("已找到 llama-server.exe：D:\\llama\\bin\\llama-server.exe");
+    expect(screen.queryByTestId("llama-server-missing")).not.toBeInTheDocument();
   });
 
   it("加载设置失败时展示错误而不是空白表单", async () => {

@@ -15,6 +15,7 @@ import type {
 export const COMMANDS = {
   getSettings: "get_settings",
   updateSettings: "update_settings",
+  checkLlamaServer: "check_llama_server",
   getSystemInfo: "get_system_info",
   activateAndShow: "activate_and_show",
   scanModels: "scan_models",
@@ -50,6 +51,10 @@ export function getSettings(): Promise<Settings> {
 
 export function updateSettings(settings: Settings): Promise<Settings> {
   return call<Settings>(COMMANDS.updateSettings, { settings });
+}
+
+export function checkLlamaServer(): Promise<string> {
+  return call<string>(COMMANDS.checkLlamaServer);
 }
 
 export function getSystemInfo(): Promise<SystemInfo> {
