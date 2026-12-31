@@ -4,17 +4,43 @@ import { Plus, RefreshCw } from "lucide-react";
 
 import { ConfigPanel } from "@/components/ConfigPanel";
 import { ModelTable } from "@/components/ModelTable";
+import { RiskWarningDialog } from "@/components/RiskWarningDialog";
+import { ServicePanel } from "@/components/ServicePanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addModelFile, listModels, scanModels } from "@/lib/ipc";
+import {
+  addModelFile,
+  getService,
+  listModels,
+  readLogTail,
+  restartService,
+  scanModels,
+  startService,
+  stopService,
+} from "@/lib/ipc";
 import { nextSortState } from "@/lib/models";
-import type { ModelItem, ModelSort, Settings, SortOrder } from "@/lib/types";
+import {
+  buildVisibleLogLines,
+  effectiveModelStatus,
+  mergeServiceWithEvent,
+} from "@/lib/services";
+import type {
+  ModelItem,
+  ModelSort,
+  RiskInfo,
+  ServiceSnapshot,
+  ServiceStatePayload,
+  Settings,
+  SortOrder,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface ModelsPageProps {
   settings: Settings | null;
   settingsError: string | null;
   modelsRevision: number;
+  serviceStates: Record<number, ServiceStatePayload>;
+  logLines: Record<number, string[]>;
   onOpenSettings: () => void;
 }
 
@@ -22,6 +48,13 @@ interface EmptyStateProps {
   title: string;
   description: string;
   children?: React.ReactNode;
+}
+
+interface RiskRequest {
+  model: ModelItem;
+  risk: RiskInfo;
+  action: "start" | "restart";
+  serviceId?: number;
 }
 
 function EmptyState({ title, description, children }: EmptyStateProps) {
@@ -38,6 +71,8 @@ export function ModelsPage({
   settings,
   settingsError,
   modelsRevision,
+  serviceStates,
+  logLines,
   onOpenSettings,
 }: ModelsPageProps) {
   const [models, setModels] = useState<ModelItem[] | null>(null);
@@ -52,6 +87,25 @@ export function ModelsPage({
   const [reloadToken, setReloadToken] = useState(0);
   const [selectedModelId, setSelectedModelId] = useState<number | null>(null);
   const autoScannedRootRef = useRef<string | null>(null);
+
+  const [serviceSnapshots, setServiceSnapshots] = useState<Record<number, ServiceSnapshot>>({});
+  const [serviceByModel, setServiceByModel] = useState<Record<number, number>>({});
+  const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
+  const [activeRisk, setActiveRisk] = useState<RiskRequest | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [serviceActionError, setServiceActionError] = useState<string | null>(null);
+  const [busyModelId, setBusyModelId] = useState<number | null>(null);
+  const [serviceBusy, setServiceBusy] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logTail, setLogTail] = useState<string[] | null>(null);
+  const [logBaseline, setLogBaseline] = useState<number | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
+  const [logsLoading, setLogsLoading] = useState(false);
+
+  const logLinesRef = useRef(logLines);
+  useEffect(() => {
+    logLinesRef.current = logLines;
+  }, [logLines]);
 
   const rootDir = settings?.modelRootDir.trim() ?? "";
 
@@ -73,6 +127,38 @@ export function ModelsPage({
       cancelled = true;
     };
   }, [query, sort, order, modelsRevision, reloadToken]);
+
+  // 启动后恢复最近一次服务记录，使“服务”入口在重启应用后仍可用。
+  useEffect(() => {
+    let cancelled = false;
+    getService(null)
+      .then((snapshot) => {
+        if (cancelled || !snapshot) {
+          return;
+        }
+        setServiceSnapshots((prev) =>
+          prev[snapshot.id] ? prev : { ...prev, [snapshot.id]: snapshot },
+        );
+        setServiceByModel((prev) =>
+          prev[snapshot.modelId] !== undefined ? prev : { ...prev, [snapshot.modelId]: snapshot.id },
+        );
+      })
+      .catch(() => {
+        // 没有历史服务或 IPC 失败时保持空状态即可。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setLogsOpen(false);
+    setLogTail(null);
+    setLogBaseline(null);
+    setLogError(null);
+    setLogsLoading(false);
+    setServiceActionError(null);
+  }, [selectedServiceId]);
 
   const runScan = useCallback(async (target: string) => {
     if (!target) {
@@ -137,7 +223,162 @@ export function ModelsPage({
     setOrder(next.order);
   };
 
-  const selectedModel = models?.find((model) => model.id === selectedModelId) ?? null;
+  const trackStartedService = (modelId: number, service: ServiceSnapshot) => {
+    setServiceSnapshots((prev) => ({ ...prev, [service.id]: service }));
+    setServiceByModel((prev) => ({ ...prev, [modelId]: service.id }));
+    setSelectedModelId(null);
+    setSelectedServiceId(service.id);
+    setLogsOpen(false);
+    setLogTail(null);
+    setLogBaseline(null);
+    setLogError(null);
+    setActiveRisk(null);
+    setReloadToken((token) => token + 1);
+  };
+
+  const handleStart = async (model: ModelItem) => {
+    setStartError(null);
+    setBusyModelId(model.id);
+    try {
+      const outcome = await startService(model.id, null, false);
+      if (outcome.status === "riskBlocked") {
+        setActiveRisk({ model, risk: outcome.risk, action: "start" });
+        return;
+      }
+      trackStartedService(model.id, outcome.service);
+    } catch (error) {
+      setStartError(`启动失败：${String(error)}`);
+    } finally {
+      setBusyModelId(null);
+    }
+  };
+
+  const handleConfirmRisk = async () => {
+    if (!activeRisk) {
+      return;
+    }
+    const { model, action, serviceId } = activeRisk;
+    setStartError(null);
+    setServiceActionError(null);
+    if (action === "start") {
+      setBusyModelId(model.id);
+    } else {
+      setServiceBusy(true);
+    }
+    try {
+      const outcome =
+        action === "start"
+          ? await startService(model.id, null, true)
+          : await restartService(serviceId!, true);
+      if (outcome.status === "riskBlocked") {
+        setActiveRisk({ model, risk: outcome.risk, action, serviceId });
+        return;
+      }
+      trackStartedService(model.id, outcome.service);
+    } catch (error) {
+      setActiveRisk(null);
+      if (action === "start") {
+        setStartError(`启动失败：${String(error)}`);
+      } else {
+        setServiceActionError(`重启失败：${String(error)}`);
+      }
+    } finally {
+      setBusyModelId(null);
+      setServiceBusy(false);
+    }
+  };
+
+  const handleStopService = async () => {
+    if (selectedServiceId === null) {
+      return;
+    }
+    setServiceActionError(null);
+    setServiceBusy(true);
+    try {
+      await stopService(selectedServiceId);
+    } catch (error) {
+      setServiceActionError(`停止失败：${String(error)}`);
+    } finally {
+      setServiceBusy(false);
+    }
+  };
+
+  const handleRestartService = async () => {
+    if (!selectedService || selectedServiceId === null) {
+      return;
+    }
+    const model = models?.find((item) => item.id === selectedService.modelId) ?? null;
+    if (!model) {
+      setServiceActionError("找不到该服务对应的模型，无法重启");
+      return;
+    }
+    setServiceActionError(null);
+    setServiceBusy(true);
+    try {
+      const outcome = await restartService(selectedServiceId, false);
+      if (outcome.status === "riskBlocked") {
+        setActiveRisk({ model, risk: outcome.risk, action: "restart", serviceId: selectedServiceId });
+        return;
+      }
+      trackStartedService(model.id, outcome.service);
+    } catch (error) {
+      setServiceActionError(`重启失败：${String(error)}`);
+    } finally {
+      setServiceBusy(false);
+    }
+  };
+
+  const handleToggleLogs = async () => {
+    if (selectedServiceId === null) {
+      return;
+    }
+    if (logsOpen) {
+      setLogsOpen(false);
+      return;
+    }
+    const serviceId = selectedServiceId;
+    setLogsOpen(true);
+    setLogError(null);
+    setLogTail(null);
+    setLogBaseline(null);
+    setLogsLoading(true);
+    try {
+      const tail = await readLogTail(serviceId, 200);
+      // 取完尾部后记录事件游标：之后的新事件行才追加在尾部之后，避免重复。
+      const baseline = logLinesRef.current[serviceId]?.length ?? 0;
+      setLogTail(tail);
+      setLogBaseline(baseline);
+    } catch (error) {
+      setLogError(String(error));
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
+  const displayModels =
+    models === null
+      ? null
+      : models.map((model) => {
+          const serviceId = serviceByModel[model.id];
+          const snapshot = serviceId !== undefined ? serviceSnapshots[serviceId] : undefined;
+          const live = serviceId !== undefined ? serviceStates[serviceId] : undefined;
+          return {
+            ...model,
+            status: effectiveModelStatus(model.status, snapshot, live),
+          };
+        });
+
+  const selectedModel =
+    displayModels?.find((model) => model.id === selectedModelId) ?? null;
+  const selectedBase =
+    selectedServiceId !== null ? serviceSnapshots[selectedServiceId] ?? null : null;
+  const selectedService = selectedBase
+    ? mergeServiceWithEvent(selectedBase, serviceStates[selectedBase.id])
+    : null;
+  const visibleLogLines =
+    selectedServiceId === null
+      ? []
+      : buildVisibleLogLines(logTail, logLines[selectedServiceId], logBaseline);
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -182,6 +423,11 @@ export function ModelsPage({
             {addError}
           </p>
         ) : null}
+        {startError ? (
+          <p role="alert" className="text-sm text-error">
+            {startError}
+          </p>
+        ) : null}
 
         <div className="max-w-sm">
           <Input
@@ -208,16 +454,29 @@ export function ModelsPage({
               重试
             </Button>
           </div>
-        ) : models === null ? (
+        ) : displayModels === null ? (
           <p className="text-sm text-muted-foreground">正在加载模型列表…</p>
-        ) : models.length > 0 ? (
+        ) : displayModels.length > 0 ? (
           <ModelTable
-            models={models}
+            models={displayModels}
             sort={sort}
             order={order}
             selectedModelId={selectedModelId}
+            serviceIds={serviceByModel}
+            busyModelId={busyModelId}
             onSort={handleSort}
-            onOpenConfig={(model) => setSelectedModelId(model.id)}
+            onOpenConfig={(model) => {
+              setSelectedModelId(model.id);
+              setSelectedServiceId(null);
+            }}
+            onOpenService={(model) => {
+              const serviceId = serviceByModel[model.id];
+              if (serviceId !== undefined) {
+                setSelectedModelId(null);
+                setSelectedServiceId(serviceId);
+              }
+            }}
+            onStart={(model) => void handleStart(model)}
           />
         ) : query.trim().length > 0 ? (
           <EmptyState
@@ -273,6 +532,32 @@ export function ModelsPage({
 
       {selectedModel ? (
         <ConfigPanel model={selectedModel} onClose={() => setSelectedModelId(null)} />
+      ) : null}
+
+      {selectedService ? (
+        <ServicePanel
+          service={selectedService}
+          logsOpen={logsOpen}
+          logLines={visibleLogLines}
+          logError={logError}
+          logsLoading={logsLoading}
+          busy={serviceBusy}
+          actionError={serviceActionError}
+          onStop={() => void handleStopService()}
+          onRestart={() => void handleRestartService()}
+          onToggleLogs={() => void handleToggleLogs()}
+          onClose={() => setSelectedServiceId(null)}
+        />
+      ) : null}
+
+      {activeRisk ? (
+        <RiskWarningDialog
+          modelName={activeRisk.model.name}
+          risk={activeRisk.risk}
+          busy={busyModelId !== null || serviceBusy}
+          onConfirm={() => void handleConfirmRisk()}
+          onCancel={() => setActiveRisk(null)}
+        />
       ) : null}
     </div>
   );

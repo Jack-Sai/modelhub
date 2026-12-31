@@ -35,6 +35,7 @@ nvml-wrapper = "0.13.0"
 tauri-plugin-decoration = "3.0.5"
 # 2.9.0 起要求 tauri 2.13；锁定 2.8.4 与 Tauri 2.12 配套。
 tauri-plugin-dialog = "=2.8.4"
+tauri-plugin-opener = "=2.7.3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation"] }

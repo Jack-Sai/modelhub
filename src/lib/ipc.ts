@@ -4,7 +4,9 @@ import type {
   ListModelsOptions,
   ModelItem,
   SaveConfigInput,
+  ServiceSnapshot,
   Settings,
+  StartServiceOutcome,
   SystemInfo,
   WindowMode,
 } from "@/lib/types";
@@ -22,6 +24,11 @@ export const COMMANDS = {
   saveConfig: "save_config",
   deleteConfig: "delete_config",
   cloneConfig: "clone_config",
+  startService: "start_service",
+  stopService: "stop_service",
+  restartService: "restart_service",
+  getService: "get_service",
+  readLogTail: "read_log_tail",
 } as const;
 
 export const EVENTS = {
@@ -81,4 +88,37 @@ export function deleteConfig(configId: number): Promise<void> {
 
 export function cloneConfig(configId: number, newName: string): Promise<number> {
   return call<number>(COMMANDS.cloneConfig, { configId, newName });
+}
+
+export function startService(
+  modelId: number,
+  configId: number | null,
+  acceptRisk: boolean,
+): Promise<StartServiceOutcome> {
+  return call<StartServiceOutcome>(COMMANDS.startService, {
+    modelId,
+    configId,
+    acceptRisk,
+  });
+}
+
+export function stopService(serviceId: number): Promise<void> {
+  return call<void>(COMMANDS.stopService, { serviceId });
+}
+
+export function restartService(
+  serviceId: number,
+  acceptRisk = false,
+): Promise<StartServiceOutcome> {
+  return call<StartServiceOutcome>(COMMANDS.restartService, { serviceId, acceptRisk });
+}
+
+export function getService(serviceId?: number | null): Promise<ServiceSnapshot | null> {
+  return call<ServiceSnapshot | null>(COMMANDS.getService, {
+    serviceId: serviceId ?? null,
+  });
+}
+
+export function readLogTail(serviceId: number, lines = 200): Promise<string[]> {
+  return call<string[]>(COMMANDS.readLogTail, { serviceId, lines });
 }

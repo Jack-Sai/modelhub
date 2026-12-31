@@ -101,6 +101,8 @@ function mockModelBackend(
       }
       case "list_configs":
         return [] as never;
+      case "get_service":
+        return null as never;
       default:
         throw new Error(`未预期的命令: ${command}`);
     }
@@ -110,7 +112,12 @@ function mockModelBackend(
 
 function renderPage(
   settings: Settings,
-  overrides: { modelsRevision?: number; onOpenSettings?: () => void } = {},
+  overrides: {
+    modelsRevision?: number;
+    onOpenSettings?: () => void;
+    serviceStates?: Record<number, import("@/lib/types").ServiceStatePayload>;
+    logLines?: Record<number, string[]>;
+  } = {},
 ) {
   const onOpenSettings = overrides.onOpenSettings ?? vi.fn();
   const result = render(
@@ -118,6 +125,8 @@ function renderPage(
       settings={settings}
       settingsError={null}
       modelsRevision={overrides.modelsRevision ?? 0}
+      serviceStates={overrides.serviceStates ?? {}}
+      logLines={overrides.logLines ?? {}}
       onOpenSettings={onOpenSettings}
     />,
   );
@@ -174,6 +183,8 @@ describe("ModelsPage 空态与扫描", () => {
         settings={{ ...settings }}
         settingsError={null}
         modelsRevision={1}
+        serviceStates={{}}
+        logLines={{}}
         onOpenSettings={vi.fn()}
       />,
     );
@@ -224,10 +235,12 @@ describe("ModelsPage 列表展示、搜索与排序", () => {
     expect(screen.getByText("运行中")).toBeInTheDocument();
     expect(screen.getByText("错误")).toBeInTheDocument();
 
-    const startButton = screen.getByRole("button", { name: "启动 Alpha-7B" });
-    expect(startButton).toBeDisabled();
-    expect(startButton).toHaveAttribute("title", "启动功能将在后续里程碑提供");
-    expect(screen.getByRole("button", { name: "启动 Beta-0.5B" })).toBeDisabled();
+    const alphaStart = screen.getByRole("button", { name: "启动 Alpha-7B" });
+    expect(alphaStart).toBeDisabled();
+    expect(alphaStart).toHaveAttribute("title", "服务正在启动或运行中");
+    // 错误/空闲状态的模型允许再次点击启动（重试）。
+    expect(screen.getByRole("button", { name: "启动 Beta-0.5B" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "查看 Alpha-7B 服务" })).not.toBeInTheDocument();
   });
 
   it("列头切换排序会带对应 sort/order 重新查询", async () => {

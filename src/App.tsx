@@ -20,7 +20,7 @@ export default function App() {
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [systemInfoError, setSystemInfoError] = useState<string | null>(null);
 
-  const { serviceStates, gpuSnapshot, modelsRevision } = useAppEvents();
+  const { serviceStates, logLines, gpuSnapshot, modelsRevision } = useAppEvents();
   const summary = summarizeServiceStates(serviceStates);
 
   const refreshSystemInfo = useCallback(() => {
@@ -103,6 +103,8 @@ export default function App() {
             settings={settings}
             settingsError={settingsError}
             modelsRevision={modelsRevision}
+            serviceStates={serviceStates}
+            logLines={logLines}
             onOpenSettings={() => setPage("settings")}
           />
         ) : (

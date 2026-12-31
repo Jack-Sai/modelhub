@@ -49,6 +49,42 @@ export interface ServiceLogPayload {
   lines: string[];
 }
 
+export interface ServiceConfigSummary {
+  configName: string | null;
+  host: string;
+  ctxSize: number;
+  nGpuLayers: number;
+  flashAttn: string;
+  cacheTypeK: string;
+  cacheTypeV: string;
+}
+
+export interface ServiceSnapshot {
+  id: number;
+  modelId: number;
+  configId: number | null;
+  port: number | null;
+  pid: number | null;
+  state: ServiceState;
+  logPath: string | null;
+  startedAt: number | null;
+  stoppedAt: number | null;
+  error: string | null;
+  modelName: string | null;
+  config: ServiceConfigSummary | null;
+}
+
+export interface RiskInfo {
+  requiredVramBytes: number;
+  freeVramBytes: number;
+  safetyMarginBytes: number;
+  totalVramBytes: number;
+}
+
+export type StartServiceOutcome =
+  | { status: "started"; service: ServiceSnapshot }
+  | { status: "riskBlocked"; risk: RiskInfo };
+
 export type ModelSort = "name" | "size" | "lastUsed";
 export type SortOrder = "asc" | "desc";
 export type ModelStatus = "idle" | "starting" | "running" | "stopping" | "error" | "stopped";

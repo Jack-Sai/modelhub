@@ -7,12 +7,17 @@ import {
   addModelFile,
   cloneConfig,
   deleteConfig,
+  getService,
   getSettings,
   getSystemInfo,
   listConfigs,
   listModels,
+  readLogTail,
+  restartService,
   saveConfig,
   scanModels,
+  startService,
+  stopService,
   updateSettings,
 } from "@/lib/ipc";
 import { subscribe } from "@/lib/tauri";
@@ -120,6 +125,49 @@ describe("IPC 薄封装", () => {
     expect(invokeMock).toHaveBeenLastCalledWith("clone_config", {
       configId: 3,
       newName: "默认 副本",
+    });
+  });
+
+  it("服务命令使用 camelCase 参数键：启动/停止/重启/查询/日志尾部", async () => {
+    await startService(7, null, false);
+    expect(invokeMock).toHaveBeenLastCalledWith("start_service", {
+      modelId: 7,
+      configId: null,
+      acceptRisk: false,
+    });
+
+    await startService(7, 3, true);
+    expect(invokeMock).toHaveBeenLastCalledWith("start_service", {
+      modelId: 7,
+      configId: 3,
+      acceptRisk: true,
+    });
+
+    await stopService(11);
+    expect(invokeMock).toHaveBeenLastCalledWith("stop_service", { serviceId: 11 });
+
+    await restartService(11);
+    expect(invokeMock).toHaveBeenLastCalledWith("restart_service", {
+      serviceId: 11,
+      acceptRisk: false,
+    });
+
+    await restartService(11, true);
+    expect(invokeMock).toHaveBeenLastCalledWith("restart_service", {
+      serviceId: 11,
+      acceptRisk: true,
+    });
+
+    await getService();
+    expect(invokeMock).toHaveBeenLastCalledWith("get_service", { serviceId: null });
+
+    await getService(11);
+    expect(invokeMock).toHaveBeenLastCalledWith("get_service", { serviceId: 11 });
+
+    await readLogTail(11);
+    expect(invokeMock).toHaveBeenLastCalledWith("read_log_tail", {
+      serviceId: 11,
+      lines: 200,
     });
   });
 

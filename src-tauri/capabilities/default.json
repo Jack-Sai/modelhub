@@ -7,6 +7,7 @@
     "core:default",
     "decoration:default",
     "dialog:allow-open",
+    "opener:default",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"
   ]

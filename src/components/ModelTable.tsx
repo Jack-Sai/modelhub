@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatBytes } from "@/lib/format";
 import { formatLastUsed, formatParamSize, modelStatusMeta } from "@/lib/models";
+import { isActiveServiceState } from "@/lib/services";
 import type { ModelItem, ModelSort, SortOrder } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -11,8 +12,12 @@ interface ModelTableProps {
   sort: ModelSort;
   order: SortOrder;
   selectedModelId: number | null;
+  serviceIds: Record<number, number>;
+  busyModelId: number | null;
   onSort: (column: ModelSort) => void;
   onOpenConfig: (model: ModelItem) => void;
+  onOpenService: (model: ModelItem) => void;
+  onStart: (model: ModelItem) => void;
 }
 
 interface SortableHeaderProps {
@@ -54,8 +59,12 @@ export function ModelTable({
   sort,
   order,
   selectedModelId,
+  serviceIds,
+  busyModelId,
   onSort,
   onOpenConfig,
+  onOpenService,
+  onStart,
 }: ModelTableProps) {
   return (
     <div className="overflow-x-auto rounded-lg border">
@@ -92,6 +101,8 @@ export function ModelTable({
         <tbody>
           {models.map((model) => {
             const status = modelStatusMeta(model.status);
+            const active = isActiveServiceState(model.status);
+            const hasService = serviceIds[model.id] !== undefined;
             return (
               <tr
                 key={model.id}
@@ -135,14 +146,26 @@ export function ModelTable({
                     >
                       配置
                     </Button>
+                    {hasService ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-label={`查看 ${model.name} 服务`}
+                        onClick={() => onOpenService(model)}
+                      >
+                        服务
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       size="sm"
-                      disabled
-                      title="启动功能将在后续里程碑提供"
                       aria-label={`启动 ${model.name}`}
+                      disabled={active || busyModelId === model.id}
+                      title={active ? "服务正在启动或运行中" : undefined}
+                      onClick={() => onStart(model)}
                     >
-                      启动
+                      {busyModelId === model.id ? "启动中…" : "启动"}
                     </Button>
                   </div>
                 </td>

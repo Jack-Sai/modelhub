@@ -2,12 +2,12 @@ import { useState } from "react";
 
 import { useEventSubscription } from "@/hooks/use-event-subscription";
 import { EVENTS } from "@/lib/ipc";
-import type { GpuInfo, ServiceLogPayload, ServiceStatePayload } from "@/lib/types";
+import type { GpuSnapshot, ServiceLogPayload, ServiceStatePayload } from "@/lib/types";
 
 export interface AppEventsState {
   serviceStates: Record<number, ServiceStatePayload>;
   logLines: Record<number, string[]>;
-  gpuSnapshot: GpuInfo | null;
+  gpuSnapshot: GpuSnapshot | null;
   modelsRevision: number;
 }
 
@@ -15,7 +15,7 @@ export interface AppEventsState {
 export function useAppEvents(): AppEventsState {
   const [serviceStates, setServiceStates] = useState<Record<number, ServiceStatePayload>>({});
   const [logLines, setLogLines] = useState<Record<number, string[]>>({});
-  const [gpuSnapshot, setGpuSnapshot] = useState<GpuInfo | null>(null);
+  const [gpuSnapshot, setGpuSnapshot] = useState<GpuSnapshot | null>(null);
   const [modelsRevision, setModelsRevision] = useState(0);
 
   useEventSubscription<ServiceStatePayload>(EVENTS.serviceState, (payload) => {
@@ -29,7 +29,7 @@ export function useAppEvents(): AppEventsState {
     }));
   });
 
-  useEventSubscription<GpuInfo>(EVENTS.gpuUpdated, (payload) => {
+  useEventSubscription<GpuSnapshot>(EVENTS.gpuUpdated, (payload) => {
     setGpuSnapshot(payload);
   });
 

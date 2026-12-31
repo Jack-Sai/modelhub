@@ -5,7 +5,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatBytes } from "@/lib/format";
-import type { GpuInfo, Settings, SystemInfo, Theme } from "@/lib/types";
+import type { GpuSnapshot, Settings, SystemInfo, Theme } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface SettingsPageProps {
@@ -13,7 +13,7 @@ interface SettingsPageProps {
   settingsError: string | null;
   systemInfo: SystemInfo | null;
   systemInfoError: string | null;
-  gpuSnapshot: GpuInfo | null;
+  gpuSnapshot: GpuSnapshot | null;
   onSave: (settings: Settings) => Promise<void>;
   onRefreshSystemInfo: () => void;
   onBack: () => void;
@@ -128,9 +128,9 @@ export function SettingsPage({
     }
   };
 
-  const gpu = gpuSnapshot ?? systemInfo?.gpu ?? null;
-  const gpuError = systemInfo?.gpuError ?? null;
-  const gpuCount = systemInfo?.gpuCount ?? 0;
+  const gpu = gpuSnapshot?.gpu ?? systemInfo?.gpu ?? null;
+  const gpuError = gpuSnapshot?.gpuError ?? systemInfo?.gpuError ?? null;
+  const gpuCount = gpuSnapshot?.gpuCount ?? systemInfo?.gpuCount ?? 0;
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -54,6 +54,8 @@ function mockBackend(
         return [] as never;
       case "scan_models":
         return [] as never;
+      case "get_service":
+        return null as never;
       default:
         throw new Error(`未预期的命令: ${command}`);
     }
@@ -162,6 +164,144 @@ describe("App 骨架冒烟测试", () => {
 
     await user.click(screen.getByRole("button", { name: "返回模型列表" }));
     expect(screen.getByRole("heading", { name: "模型列表" })).toBeInTheDocument();
+  });
+
+  it("服务/GPU 事件驱动全局摘要、行内状态、日志增量与设置页显存显示", async () => {
+    type Handler = (event: { payload: unknown }) => void;
+    const handlers: Record<string, Handler> = {};
+    listenMock.mockImplementation((async (event: string, handler: Handler) => {
+      handlers[event] = handler;
+      return () => {};
+    }) as never);
+
+    const alpha = {
+      id: 1,
+      name: "Alpha-7B",
+      filePath: "C:\\models\\alpha.gguf",
+      fileSizeBytes: 4 * 1024 ** 3,
+      quantType: "Q4_K_M",
+      paramSizeB: 7.2,
+      paramSizeEstimated: false,
+      contextLength: 32768,
+      architecture: "llama",
+      blockCount: 32,
+      embeddingLength: 4096,
+      estimatedVramBytes: 5 * 1024 ** 3,
+      lastUsedAt: null,
+      createdAt: 1,
+      status: "idle",
+    };
+    const startedService = {
+      id: 7,
+      modelId: 1,
+      configId: null,
+      port: 9931,
+      pid: 4321,
+      state: "starting",
+      logPath: "C:\\logs\\7.log",
+      startedAt: 1000,
+      stoppedAt: null,
+      error: null,
+      modelName: "Alpha-7B",
+      config: {
+        configName: null,
+        host: "127.0.0.1",
+        ctxSize: 32768,
+        nGpuLayers: 32,
+        flashAttn: "on",
+        cacheTypeK: "f16",
+        cacheTypeV: "f16",
+      },
+    };
+    invokeMock.mockImplementation(async (command, args) => {
+      switch (command) {
+        case "activate_and_show":
+          return "custom" as never;
+        case "get_settings":
+          return { ...sampleSettings, autoScan: false } as never;
+        case "update_settings":
+          return (args as { settings: Settings }).settings as never;
+        case "get_system_info":
+          return sampleSystemInfo as never;
+        case "list_models":
+          return [alpha] as never;
+        case "get_service":
+          return null as never;
+        case "start_service":
+          return { status: "started", service: startedService } as never;
+        case "read_log_tail":
+          return [] as never;
+        default:
+          throw new Error(`未预期的命令: ${command}`);
+      }
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText("Alpha-7B")).toBeInTheDocument();
+    expect(screen.getByTestId("running-count")).toHaveTextContent("0");
+    expect(screen.getByTestId("error-count")).toHaveTextContent("0");
+
+    await user.click(screen.getByRole("button", { name: "启动 Alpha-7B" }));
+    expect(await screen.findByRole("complementary", { name: "服务详情" })).toBeInTheDocument();
+
+    await waitFor(() => expect(handlers["service://state"]).toBeDefined());
+    act(() => {
+      handlers["service://state"]({
+        payload: { service_id: 7, state: "running", port: 9931, pid: 4321 },
+      });
+    });
+    await waitFor(() => expect(screen.getByTestId("running-count")).toHaveTextContent("1"));
+    expect(within(screen.getByRole("table")).getByText("运行中")).toBeInTheDocument();
+    expect(within(screen.getByRole("complementary")).getByText("运行中")).toBeInTheDocument();
+
+    // 日志事件增量追加：先展开读取空尾部，再收到事件行。
+    await user.click(screen.getByRole("button", { name: "查看日志" }));
+    await screen.findByText("暂无日志");
+    act(() => {
+      handlers["service://log"]({
+        payload: { service_id: 7, lines: ["[50] incremental line"] },
+      });
+    });
+    expect(await screen.findByTestId("service-log-lines")).toHaveTextContent(
+      "[50] incremental line",
+    );
+
+    // 另一个服务进入 error：错误数 +1，运行数不变；随后各自停止归零。
+    act(() => {
+      handlers["service://state"]({
+        payload: { service_id: 8, state: "error", port: 9999, pid: 99, error: "崩溃" },
+      });
+    });
+    await waitFor(() => expect(screen.getByTestId("error-count")).toHaveTextContent("1"));
+    expect(screen.getByTestId("running-count")).toHaveTextContent("1");
+
+    act(() => {
+      handlers["service://state"]({
+        payload: { service_id: 7, state: "stopped", port: 9931, pid: 4321 },
+      });
+    });
+    await waitFor(() => expect(screen.getByTestId("running-count")).toHaveTextContent("0"));
+    expect(screen.getByTestId("error-count")).toHaveTextContent("1");
+
+    // GPU 事件刷新设置页显存快照。
+    act(() => {
+      handlers["gpu://updated"]({
+        payload: {
+          gpu: {
+            name: "NVIDIA GeForce RTX 4080",
+            driverVersion: "566.03",
+            cudaVersion: "12.6",
+            totalVramBytes: 16 * 1024 ** 3,
+            freeVramBytes: 7 * 1024 ** 3,
+          },
+          gpuCount: 1,
+          gpuError: null,
+        },
+      });
+    });
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    expect(await screen.findByText("7.0 GB / 16.0 GB")).toBeInTheDocument();
   });
 
   it("加载设置失败时展示错误而不是空白表单", async () => {
