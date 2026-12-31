@@ -173,4 +173,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn window_config_and_decoration_capability_keep_overlay_titlebar_contract() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let window = &conf["app"]["windows"][0];
+        assert_eq!(window["label"], "main");
+        assert_eq!(window["decorations"], true);
+        assert_eq!(window["visible"], false);
+        assert_eq!(window["titleBarStyle"], "Overlay");
+        assert_eq!(window["hiddenTitle"], true);
+
+        // 插件样式需经自定义协议加载；CSP 必须放行插件样式源。
+        let style_src = conf["app"]["security"]["csp"]["style-src"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(style_src.contains("tauri-plugin-decoration:"));
+        let style_elem = conf["app"]["security"]["csp"]["style-src-elem"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(style_elem.contains("tauri-plugin-decoration:"));
+
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let permissions: Vec<&str> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|value| value.as_str())
+            .collect();
+        for required in [
+            "decoration:default",
+            "core:window:allow-start-dragging",
+            "core:window:allow-internal-toggle-maximize",
+        ] {
+            assert!(
+                permissions.contains(&required),
+                "capability 缺少权限 {required}"
+            );
+        }
+
+        let cargo = include_str!("../Cargo.toml");
+        assert!(
+            cargo.contains("tauri-plugin-decoration = \"3.0.5\""),
+            "Snap Layout 依赖 tauri-plugin-decoration 3.0.5，不允许静默降级"
+        );
+    }
 }
