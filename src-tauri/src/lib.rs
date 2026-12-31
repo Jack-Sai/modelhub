@@ -7,18 +7,46 @@ pub mod paths;
 pub mod process;
 pub mod state;
 
-use tauri::Manager;
+use std::sync::Arc;
 
+use tauri::{Emitter, Manager};
+
+use process::manager::GPU_REFRESH_INTERVAL;
+use process::ProcessManager;
 use state::AppState;
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_decoration::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let pool = tauri::async_runtime::block_on(db::open_app_database())
                 .map_err(|e| format!("初始化数据库失败: {e}"))?;
-            app.manage(AppState { pool });
+            // 上次异常退出遗留的 starting/running/stopping 记录不再对应存活进程。
+            tauri::async_runtime::block_on(db::services::reconcile_stale_services(
+                &pool,
+                db::now_unix_ms(),
+            ))
+            .map_err(|e| format!("清理遗留服务记录失败: {e}"))?;
+
+            let manager = Arc::new(ProcessManager::new_tauri(pool.clone(), app.handle().clone()));
+            app.manage(AppState { pool, manager });
+
+            // 启动即读取一次 GPU 快照，并周期性刷新以保持显存信息接近实时。
+            let gpu_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let snapshot = tokio::task::spawn_blocking(gpu::gpu_snapshot)
+                        .await
+                        .unwrap_or_else(|_| gpu::GpuSnapshot {
+                            gpu: None,
+                            gpu_count: 0,
+                            gpu_error: Some("GPU 查询任务失败".to_string()),
+                        });
+                    let _ = gpu_app.emit(events::GPU_UPDATED, snapshot);
+                    tokio::time::sleep(GPU_REFRESH_INTERVAL).await;
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -33,9 +61,26 @@ pub fn run() {
             commands::configs::save_config,
             commands::configs::delete_config,
             commands::configs::clone_config,
+            commands::services::start_service,
+            commands::services::stop_service,
+            commands::services::restart_service,
+            commands::services::get_service,
+            commands::services::read_log_tail,
         ])
-        .run(tauri::generate_context!())
-        .expect("启动 ModelHub 失败");
+        .build(tauri::generate_context!())
+        .expect("构建 ModelHub 失败");
+
+    app.run(|app_handle, event| {
+        if matches!(
+            event,
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+        ) {
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                // 退出时终止本应用启动的全部 llama-server 进程树。
+                state.manager.terminate_all_blocking();
+            }
+        }
+    });
 }
 
 #[cfg(test)]
@@ -67,19 +112,26 @@ mod tests {
         names
     }
 
-    #[test]
-    fn command_scan_covers_all_model_and_config_commands() {
-        let sources = [
-            include_str!("commands/settings.rs"),
-            include_str!("commands/system.rs"),
-            include_str!("commands/window.rs"),
-            include_str!("commands/models.rs"),
-            include_str!("commands/configs.rs"),
-        ];
+    const COMMAND_SOURCES: [&str; 6] = [
+        include_str!("commands/settings.rs"),
+        include_str!("commands/system.rs"),
+        include_str!("commands/window.rs"),
+        include_str!("commands/models.rs"),
+        include_str!("commands/configs.rs"),
+        include_str!("commands/services.rs"),
+    ];
+
+    fn scanned_command_names() -> Vec<String> {
         let mut names = Vec::new();
-        for source in sources {
+        for source in COMMAND_SOURCES {
             names.extend(collect_command_names(source));
         }
+        names
+    }
+
+    #[test]
+    fn command_scan_covers_all_model_and_config_commands() {
+        let names = scanned_command_names();
         for expected in [
             "scan_models",
             "add_model_file",
@@ -88,6 +140,11 @@ mod tests {
             "save_config",
             "delete_config",
             "clone_config",
+            "start_service",
+            "stop_service",
+            "restart_service",
+            "get_service",
+            "read_log_tail",
         ] {
             assert!(
                 names.iter().any(|name| name == expected),
@@ -98,17 +155,7 @@ mod tests {
 
     #[test]
     fn every_annotated_command_is_registered_in_invoke_handler() {
-        let sources = [
-            include_str!("commands/settings.rs"),
-            include_str!("commands/system.rs"),
-            include_str!("commands/window.rs"),
-            include_str!("commands/models.rs"),
-            include_str!("commands/configs.rs"),
-        ];
-        let mut names = Vec::new();
-        for source in sources {
-            names.extend(collect_command_names(source));
-        }
+        let names = scanned_command_names();
         assert!(!names.is_empty(), "命令扫描结果不应为空");
 
         let lib_source = include_str!("lib.rs");
