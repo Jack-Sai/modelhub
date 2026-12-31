@@ -8,6 +8,10 @@ pub const VRAM_OVERHEAD_RATIO_DIVISOR: u64 = 10;
 pub const UNKNOWN_BYTES_PER_PARAM: f64 = 0.6;
 
 /// 把 llama.cpp 的 `general.file_type` 映射为可读量化标签。
+///
+/// 依据：llama.cpp `include/llama.h` 的 `enum llama_ftype`（2026-12 master）：
+/// 39=NVFP4、40=Q1_0、41=Q2_0、42=F8_E4M3、143=PTQ1_0；
+/// 4–6、33–35 已被移除，不再映射，未知值走 `quant_type_label` 兜底。
 pub fn quant_label(file_type: u32) -> Option<&'static str> {
     match file_type {
         0 => Some("F32"),
@@ -40,13 +44,23 @@ pub fn quant_label(file_type: u32) -> Option<&'static str> {
         30 => Some("IQ4_XS"),
         31 => Some("IQ1_M"),
         32 => Some("BF16"),
-        33 => Some("Q4_0_4_4"),
-        34 => Some("Q4_0_4_8"),
-        35 => Some("Q4_0_8_8"),
         36 => Some("TQ1_0"),
         37 => Some("TQ2_0"),
         38 => Some("MXFP4_MOE"),
+        39 => Some("NVFP4"),
+        40 => Some("Q1_0"),
+        41 => Some("Q2_0"),
+        42 => Some("F8_E4M3"),
+        143 => Some("PTQ1_0"),
         _ => None,
+    }
+}
+
+/// 量化显示标签：已知值映射为短标签，未知值保留原始编号，避免误标或只显示空白。
+pub fn quant_type_label(file_type: u32) -> String {
+    match quant_label(file_type) {
+        Some(label) => label.to_string(),
+        None => format!("未知（FTYPE {file_type}）"),
     }
 }
 
@@ -67,11 +81,12 @@ pub fn bytes_per_param(quant_label: Option<&str>) -> f64 {
         "Q8_0" => 1.0,
         "Q6_K" => 0.80,
         "Q5_0" | "Q5_1" | "Q5_K_S" | "Q5_K_M" => 0.68,
-        "Q4_0" | "Q4_1" | "Q4_K_S" | "Q4_K_M" | "Q4_0_4_4" | "Q4_0_4_8" | "Q4_0_8_8"
-        | "IQ4_NL" | "IQ4_XS" | "MXFP4_MOE" => 0.55,
+        "Q4_0" | "Q4_1" | "Q4_K_S" | "Q4_K_M" | "IQ4_NL" | "IQ4_XS" | "MXFP4_MOE"
+        | "NVFP4" => 0.55,
         "Q3_K_S" | "Q3_K_M" | "Q3_K_L" | "IQ3_XXS" | "IQ3_XS" | "IQ3_S" | "IQ3_M" => 0.42,
-        "Q2_K" | "Q2_K_S" | "IQ2_XXS" | "IQ2_XS" | "IQ2_S" | "IQ2_M" | "TQ2_0" => 0.32,
-        "IQ1_S" | "IQ1_M" | "TQ1_0" => 0.25,
+        "Q2_K" | "Q2_K_S" | "IQ2_XXS" | "IQ2_XS" | "IQ2_S" | "IQ2_M" | "Q2_0" | "TQ2_0" => 0.32,
+        "IQ1_S" | "IQ1_M" | "Q1_0" | "TQ1_0" | "PTQ1_0" => 0.25,
+        "F8_E4M3" => 1.0,
         _ => UNKNOWN_BYTES_PER_PARAM,
     }
 }
@@ -116,7 +131,18 @@ mod tests {
         assert_eq!(quant_label(15), Some("Q4_K_M"));
         assert_eq!(quant_label(32), Some("BF16"));
         assert_eq!(quant_label(38), Some("MXFP4_MOE"));
+        assert_eq!(quant_label(39), Some("NVFP4"));
+        assert_eq!(quant_label(40), Some("Q1_0"));
+        assert_eq!(quant_label(41), Some("Q2_0"));
+        assert_eq!(quant_label(42), Some("F8_E4M3"));
+        assert_eq!(quant_label(143), Some("PTQ1_0"));
+        // 当前 llama.h 已注释/移除的旧编号不得误映射。
+        for removed in [4, 5, 6, 33, 34, 35] {
+            assert_eq!(quant_label(removed), None, "FTYPE {removed} 已移除，不应映射");
+        }
         assert_eq!(quant_label(999), None);
+        assert_eq!(quant_type_label(7), "Q8_0");
+        assert_eq!(quant_type_label(999), "未知（FTYPE 999）");
     }
 
     #[test]

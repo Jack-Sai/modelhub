@@ -70,7 +70,12 @@ export function ModelTable({
             <th className="px-3 py-2" aria-sort={ariaSort(sort === "size", order)}>
               <SortableHeader label="大小" column="size" sort={sort} order={order} onSort={onSort} />
             </th>
-            <th className="px-3 py-2 font-medium">估算显存</th>
+            <th
+              className="px-3 py-2 font-medium"
+              title="列表展示估算：文件大小 + max(512 MiB, 10%)；启动拦截另按 文件大小 + 总显存/8 计算"
+            >
+              估算显存
+            </th>
             <th className="px-3 py-2" aria-sort={ariaSort(sort === "lastUsed", order)}>
               <SortableHeader
                 label="上次使用"

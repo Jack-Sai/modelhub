@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::estimate::{estimate_param_size_b, estimate_vram_bytes, quant_label};
+use super::estimate::{estimate_param_size_b, estimate_vram_bytes, quant_type_label};
 use super::parser::{parse_gguf_file, GgufMetadata};
 use crate::paths::{canonicalize_existing_dir, canonicalize_existing_file};
 
@@ -89,7 +89,7 @@ fn build_discovered(
     file_size_bytes: u64,
     metadata: &GgufMetadata,
 ) -> DiscoveredModel {
-    let quant_type = metadata.file_type.and_then(quant_label).map(str::to_string);
+    let quant_type = metadata.file_type.map(quant_type_label);
     let (param_size_b, param_size_estimated) =
         match estimate_param_size_b(metadata, file_size_bytes, quant_type.as_deref()) {
             Some((value, estimated)) => (Some(value), estimated),
@@ -398,6 +398,24 @@ mod tests {
         assert!(discovered.param_size_estimated);
         let expected_param = expected_size as f64 / 0.55 / 1e9;
         assert!((discovered.param_size_b.unwrap() - expected_param).abs() < 1e-9);
+    }
+
+    #[test]
+    fn unknown_file_type_keeps_raw_number_label_instead_of_guessing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mystery.gguf");
+        let meta = TestGguf {
+            file_type: Some(99),
+            ..sample_meta()
+        };
+        write_gguf_file(&path, &meta);
+
+        let discovered = inspect_model_file(&path).unwrap();
+        assert_eq!(discovered.quant_type.as_deref(), Some("未知（FTYPE 99）"));
+        // 未知量化不得被标成任何已知格式。
+        for known in ["F16", "Q4_0", "Q8_0", "Q5_0", "Q4_K_M", "BF16"] {
+            assert_ne!(discovered.quant_type.as_deref(), Some(known));
+        }
     }
 
     #[test]
