@@ -68,6 +68,35 @@ mod tests {
     }
 
     #[test]
+    fn command_scan_covers_all_model_and_config_commands() {
+        let sources = [
+            include_str!("commands/settings.rs"),
+            include_str!("commands/system.rs"),
+            include_str!("commands/window.rs"),
+            include_str!("commands/models.rs"),
+            include_str!("commands/configs.rs"),
+        ];
+        let mut names = Vec::new();
+        for source in sources {
+            names.extend(collect_command_names(source));
+        }
+        for expected in [
+            "scan_models",
+            "add_model_file",
+            "list_models",
+            "list_configs",
+            "save_config",
+            "delete_config",
+            "clone_config",
+        ] {
+            assert!(
+                names.iter().any(|name| name == expected),
+                "命令扫描缺少 {expected}（检查 #[tauri::command] 标注或扫描源列表）"
+            );
+        }
+    }
+
+    #[test]
     fn every_annotated_command_is_registered_in_invoke_handler() {
         let sources = [
             include_str!("commands/settings.rs"),
