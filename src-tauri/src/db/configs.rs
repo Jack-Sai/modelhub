@@ -357,6 +357,32 @@ pub async fn clone_config(pool: &DbPool, config_id: i64, new_name: &str) -> DbRe
     Ok(id)
 }
 
+/// 按 id 读取单个配置预设。
+pub async fn get_config_record(pool: &DbPool, config_id: i64) -> DbResult<Option<ConfigRecord>> {
+    let row = sqlx::query_as::<_, ConfigRow>(
+        "SELECT id, model_id, name, is_default, params_json, created_at \
+         FROM configs WHERE id = ?",
+    )
+    .bind(config_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| format!("读取配置失败：{e}"))?;
+    row.map(row_to_record).transpose()
+}
+
+/// 读取某模型的默认预设（若设置过）。
+pub async fn get_default_config(pool: &DbPool, model_id: i64) -> DbResult<Option<ConfigRecord>> {
+    let row = sqlx::query_as::<_, ConfigRow>(
+        "SELECT id, model_id, name, is_default, params_json, created_at \
+         FROM configs WHERE model_id = ? AND is_default = 1 LIMIT 1",
+    )
+    .bind(model_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| format!("读取默认配置失败：{e}"))?;
+    row.map(row_to_record).transpose()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

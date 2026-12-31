@@ -1,5 +1,6 @@
 pub mod configs;
 pub mod models;
+pub mod services;
 pub mod settings;
 
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use sqlx::{Pool, Sqlite};
 
 pub use configs::{ConfigParams, ConfigRecord, FlashAttn, SaveConfigInput};
 pub use models::{ListModelsOptions, Model, ModelListItem, ModelSort, ModelStatus, SortOrder};
+pub use services::{ServiceConfigSummary, ServiceRow, ServiceSnapshot, ServiceState};
 pub use settings::{get_settings, update_settings, Settings, Theme};
 
 pub type DbPool = Pool<Sqlite>;
@@ -34,6 +36,11 @@ pub fn app_data_dir() -> PathBuf {
 
 pub fn database_path() -> PathBuf {
     app_data_dir().join("modelhub.db")
+}
+
+/// 服务日志目录：`%APPDATA%\ModelHub\logs`。
+pub fn logs_dir() -> PathBuf {
+    app_data_dir().join("logs")
 }
 
 /// 打开数据库文件并执行迁移；目录不存在时自动创建。
