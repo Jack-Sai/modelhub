@@ -16,7 +16,7 @@ Local model management hub for NVIDIA GPU users — launch and manage llama.cpp 
 
 ModelHub 是一个仅面向 Windows 的桌面应用，把本地 GGUF 模型的发现、启动参数配置、显存检测与 `llama-server.exe` 进程生命周期收拢到一个界面里。模型文件留在用户自己的磁盘上，应用只负责索引与启动。
 
-当前已完成模型发现与配置预设：目录扫描与手动添加 GGUF、分片合并、固有元数据展示、名称搜索与排序、配置预设管理；模型启动、进程管理与日志在后续里程碑实现。
+当前已完成本地模型发现、配置预设与 llama-server 实例管理：目录扫描/手动添加 GGUF、固有元数据展示、配置预设、启动前显存拦截确认、端口自动分配、健康检查与崩溃自动重启、日志查看与进程清理。
 
 ### 功能规划
 
@@ -87,7 +87,7 @@ _截图待补充。_
 
 ModelHub is a Windows-only desktop app for NVIDIA GPU users. It brings local GGUF model discovery, launch configuration, VRAM checks, and `llama-server.exe` process lifecycle management into a single UI. Model files stay on your own disk — the app only indexes and launches them.
 
-Model discovery and config presets are now in place: directory scanning and manual GGUF adding, shard merging, native metadata display, name search and sorting, and config preset management. Model launch, process management, and logs arrive in later milestones.
+Local model discovery, config presets, and llama-server instance management are now in place: directory scanning and manual GGUF adding, native metadata display, config presets, pre-launch VRAM risk confirmation, automatic port allocation, health checks with crash restarts, log viewing, and process cleanup on exit.
 
 ### Planned Features
 
